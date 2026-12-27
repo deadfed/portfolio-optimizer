@@ -1,0 +1,35 @@
+name: Update price data
+# Once a month, after the month has closed: refresh which companies are in
+# each index, then download prices for all of them.
+on:
+  schedule:
+    - cron: "0 6 2 * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas lxml
+      - run: python scripts/build_members.py
+      - run: npm run update-data -- --discover-shanghai
+      - run: npm test
+      - name: Commit new data
+        run: |
+          git add docs/data data-src
+          if git diff --cached --quiet; then
+            echo "No change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update price data"
+          git push
