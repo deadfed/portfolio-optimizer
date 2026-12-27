@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optimal portfolio calculator</title>
+<meta name="claude:search" content="A calculator that works out the best portfolio weights for a set of assets using modern portfolio theory. You pick shares, funds, bonds, gold or crypto, set a risk-free rate, a goal and weight limits, and it shows the weights, the efficient frontier, risk contributions, a history chart and a correlation grid. Also known as a mean-variance optimiser, Markowitz optimiser or efficient frontier tool.">
+<meta name="description" content="Pick any assets and get the portfolio weights modern portfolio theory recommends: efficient frontier, maximum Sharpe ratio, minimum risk, risk parity.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23141d2b'/%3E%3Cpath d='M6 24C9 12 16 8 26 7' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round'/%3E%3Ccircle cx='13' cy='13.500' r='3.500' fill='%23257de0'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Optimal portfolio calculator</h1>
+    <p class="lede">Pick the assets you are interested in and say what you want from them. The calculator works out how much to hold of each, using modern portfolio theory.</p>
+  </div>
+  <p class="stamp" id="data-stamp"></p>
+</header>
+
+<main class="layout">
+  <form class="controls" id="controls" autocomplete="off">
+    <section class="step">
+      <h2><span class="num">1</span> Assets</h2>
+      <div class="presets" id="presets" aria-label="Starting points"></div>
+      <div class="chips" id="chips" aria-live="polite"></div>
+      <label class="field">
+        <span>Find an asset <small id="asset-count"></small></span>
+        <input type="search" id="asset-filter" placeholder="Name or ticker, e.g. gold, Toyota, NVDA">
+      </label>
+      <div class="asset-list" id="asset-list"></div>
+      <details class="own" id="own-details">
+        <summary>Use your own price data</summary>
+        <p class="hint">Any asset works. Paste a table or choose a CSV file: dates in the first column, one column of prices per asset, names in the first row. Daily or monthly rows are both fine. Prices are taken to be in the currency chosen below.</p>
+        <textarea id="own-text" rows="5" spellcheck="false" placeholder="Date,My fund,My flat&#10;2022-01-31,100.0,250000&#10;2022-02-28,101.3,251000&#10;..."></textarea>
+        <div class="row">
+          <input type="file" id="own-file" accept=".csv,.txt,.tsv,text/csv,text/plain">
+          <button type="button" id="own-add" class="btn">Add these assets</button>
+        </div>
+        <p class="msg" id="own-msg" role="status"></p>
+      </details>
+    </section>
+
+    <section class="step">
+      <h2><span class="num">2</span> Assumptions</h2>
+      <div class="grid2">
+        <label class="field"><span>Currency</span>
+          <select id="base"><option>USD</option><option>EUR</option><option>GBP</option></select>
+        </label>
+        <label class="field"><span>History used</span>
+          <select id="lookback">
+            <option value="36">Last 3 years</option>
+            <option value="60">Last 5 years</option>
+            <option value="120">Last 10 years</option>
+            <option value="max">As long as possible</option>
+          </select>
+        </label>
+        <label class="field"><span>Risk-free rate, % a year</span>
+          <input type="number" id="rf" step="0.1" min="-2" max="20" inputmode="decimal">
+        </label>
+        <label class="field"><span>Amount to invest</span>
+          <input type="number" id="amount" step="100" min="0" inputmode="decimal">
+        </label>
+      </div>
+      <label class="field"><span>Expected returns come from</span>
+        <select id="return-model">
+          <option value="shrunk">History, pulled towards the average (Bayes-Stein)</option>
+          <option value="historical">History as it was (plain average)</option>
+          <option value="capm">Market risk taken (CAPM)</option>
+        </select>
+      </label>
+      <div class="grid2" id="capm-fields" hidden>
+        <label class="field"><span>Market stands for</span>
+          <select id="market"></select>
+        </label>
+        <label class="field"><span>Market premium, % a year</span>
+          <input type="number" id="premium" step="0.1" min="0" max="15" inputmode="decimal">
+        </label>
+      </div>
+      <label class="field"><span>How assets move together</span>
+        <select id="cov-model">
+          <option value="lw">Smoothed estimate (Ledoit-Wolf)</option>
+          <option value="sample">Raw history (sample covariance)</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="step">
+      <h2><span class="num">3</span> Goal</h2>
+      <label class="field"><span>What should the portfolio do?</span>
+        <select id="objective">
+          <option value="sharpe">Best return for the risk taken (maximum Sharpe ratio)</option>
+          <option value="minvol">Lowest possible risk (minimum variance)</option>
+          <option value="return">Reach a return with the least risk</option>
+          <option value="risk">Best return within a risk limit</option>
+          <option value="parity">Spread risk evenly (risk parity)</option>
+        </select>
+      </label>
+      <label class="field" id="target-return-field" hidden><span>Return to reach, % a year</span>
+        <input type="number" id="target-return" step="0.5" inputmode="decimal">
+        <small class="hint" id="target-return-hint"></small>
+      </label>
+      <label class="field" id="target-risk-field" hidden><span>Risk limit, % volatility a year</span>
+        <input type="number" id="target-risk" step="0.5" min="0" inputmode="decimal">
+        <small class="hint" id="target-risk-hint"></small>
+      </label>
+      <div class="grid2" id="limit-fields">
+        <label class="field"><span>Least in any asset, %</span>
+          <input type="number" id="min-weight" step="1" min="-100" max="100" inputmode="decimal">
+        </label>
+        <label class="field"><span>Most in any asset, %</span>
+          <input type="number" id="max-weight" step="1" min="1" max="300" inputmode="decimal">
+        </label>
+      </div>
+      <p class="hint" id="limit-hint">A negative minimum allows short selling.</p>
+    </section>
+    <button type="button" class="btn ghost" id="reset">Start over with the example</button>
+  </form>
+
+  <div class="results" id="results">
+    <div class="notices" id="notices" aria-live="polite"></div>
+
+    <section class="tiles" id="tiles" aria-label="Portfolio summary"></section>
+
+    <section class="card">
+      <header><h2 id="weights-title">Recommended weights</h2><p class="sub" id="weights-sub"></p></header>
+      <div id="weights-chart"></div>
+      <div class="table-wrap">
+        <table class="data" id="weights-table"></table>
+      </div>
+      <p class="hint">Type your own expected return for any asset to override the estimate, for example if you think the last few years will not repeat. Clear the box to go back to the estimate.</p>
+    </section>
+
+    <section class="card">
+      <header><h2>Risk and return</h2><p class="sub">The curve is the efficient frontier: for each level of risk, the highest expected return these assets can offer within your limits. No portfolio sits above it.</p></header>
+      <div class="legend" id="frontier-legend"></div>
+      <div id="frontier-chart"></div>
+    </section>
+
+    <section class="card">
+      <header><h2>How much to keep in cash</h2><p class="sub">The weights above say what to buy. How much of your money to put into it depends on how much risk you can live with.</p></header>
+      <label class="field slider"><span>Risk aversion <output id="aversion-out" for="aversion"></output></span>
+        <input type="range" id="aversion" min="1" max="10" step="0.5">
+        <span class="ends"><span>1 · comfortable with big swings</span><span>10 · wants a smooth ride</span></span>
+      </label>
+      <div id="cash-split"></div>
+    </section>
+
+    <section class="card">
+      <header><h2>How it would have done</h2><p class="sub" id="growth-sub"></p></header>
+      <div class="legend" id="growth-legend"></div>
+      <div id="growth-chart"></div>
+      <p class="hint">This is hindsight, not a forecast. The weights were chosen using this same period, so the past result flatters them.</p>
+    </section>
+
+    <section class="card">
+      <header><h2>How the assets move together</h2><p class="sub">Correlation of monthly returns. Near +1 the two rise and fall together; near 0 or below they offset each other, which is what lowers a portfolio's risk.</p></header>
+      <div class="table-wrap" id="corr-grid"></div>
+    </section>
+
+    <section class="card prose">
+      <header><h2>How it works</h2></header>
+      <ol>
+        <li><strong>Returns.</strong> Month-end prices become monthly returns, converted into your currency. Only the months all chosen assets share are used.</li>
+        <li><strong>Two estimates.</strong> An expected return for each asset, and a covariance matrix that says how risky each one is and how they move together. Both are scaled to a year.</li>
+        <li><strong>Optimisation.</strong> A portfolio's expected return is the weighted average of its assets, but its risk is lower than the weighted average whenever assets do not move in step. The calculator searches for the weights that serve your goal within your limits (Markowitz, 1952).</li>
+        <li><strong>Cash.</strong> Mixing the best risk-adjusted portfolio with cash gives the capital market line. Your risk aversion picks the point on it (Tobin, 1958).</li>
+      </ol>
+      <p><strong>Read the result with care.</strong> The answer is only as good as the estimates. Past returns are a weak guide to future ones, and optimisers love to bet heavily on whatever did best recently. That is why the default settings pull the estimates towards the average and why weight limits are worth using. Costs, taxes and trading limits are left out. This is a teaching tool, not investment advice.</p>
+    </section>
+  </div>
+</main>
+
+<footer class="foot">
+  <p id="foot-source"></p>
+</footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
