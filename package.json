@@ -1,0 +1,14 @@
+{
+  "name": "portfolio-optimizer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Optimal portfolio calculator: mean-variance optimisation in the browser",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test",
+    "start": "node scripts/serve.mjs",
+    "update-data": "node scripts/fetch-prices.mjs"
+  },
+  "engines": { "node": ">=20" }
+}
